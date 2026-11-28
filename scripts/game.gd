@@ -3523,7 +3523,10 @@ func position_at_debug_chest() -> void:
 	var chest_index := objects.find_custom(func(obj):return obj.id == "final")
 	if chest_index < 0:return
 	var chest: Dictionary = objects[chest_index]
-	for offset in [Vector2(0, 46), Vector2(-36, 32), Vector2(36, 32), Vector2(0, 24)]:
+	for offset in [
+		Vector2(0, 46), Vector2(-36, 32), Vector2(36, 32),
+		Vector2(-40, 12), Vector2(40, 12), Vector2(0, 16), Vector2.ZERO,
+	]:
 		var point: Vector2 = chest.pos + offset
 		if not valid_ground(point) or blocked(point):continue
 		player = point
