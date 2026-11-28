@@ -1,7 +1,6 @@
 extends Node2D
 ## All coordinates are world pixels. Artwork is a shared nearest-filtered atlas.
-# Set true only for a temporary visual tuning build.
-const DEBUG_MODE := false
+var debug_mode := false
 const HEDGE_LIFT := 16.0
 # One soft upper-left light source for every cast and contact shadow.
 const SHADOW_DIRECTION := Vector2(.62,.78)
@@ -11,7 +10,7 @@ const SHADOW_CONTACT_LAYERS := [Vector2(1.28,.045),Vector2(1.08,.045),Vector2(.8
 const SHADOW_CAST_KINDS := {"tree":true,"tree_apples":true,"crate":true,"column":true,"column_wreath":true,"heart_stand":true,"well":true,"bench":true,"cat_hut":true,"house":true,"pond":true,"lamp":true,"lamp_off":true,"candle":true,"candle_heart":true,"letter_box":true,"chest":true,"skull_stand":true,"swing":true,"secret_book":true,"arch":true,"stats_stone":true,"quest_bench":true,"quest_rock":true,"quest_pebble":true,"flashlight_pedestal":true,"stand_flashlight":true,"riddle_stone":true,"stone":true}
 var hedge_shadow_settings := {"opacity":.31,"fade_start":-7.0,"fade_end":5.0,"offset_x":16.0,"offset_y":19.0,"width":10.0,"height":8.0,"rounding":4.0,"ripple_x":.45,"ripple_y":.45,"red":.84,"green":.78,"blue":.70}
 var hedge_shadow_base:Image
-var shadow_debug_overlay:CanvasLayer
+var debug_overlay: CanvasLayer
 
 # Constant lookup lists for per-frame checks (array literals are rebuilt on every evaluation).
 const ROOMS_0_1 := [0,1]
@@ -268,6 +267,7 @@ func _ready() -> void:
 	sprites = JSON.parse_string(FileAccess.get_file_as_string("res://assets/atlas.json"))
 	if not OS.has_feature("web"):content = JSON.parse_string(FileAccess.get_file_as_string("res://content/letters.json"))
 	if OS.has_feature("web"):
+		debug_mode = bool(JavaScriptBridge.eval("new URLSearchParams(window.location.search).has('debug')"))
 		var live = JavaScriptBridge.eval("JSON.stringify(window.gardenContent || null)")
 		if live is String:
 			var parsed = JSON.parse_string(live)
@@ -285,7 +285,6 @@ func _ready() -> void:
 	pillar_overlay.set_script(preload("res://scripts/pillar_overlay.gd"))
 	add_child(pillar_overlay)
 	setup_ui()
-	if DEBUG_MODE:setup_shadow_debug()
 	var target := clampi(int(save_data.level),0,6) if save_data.started else 0
 	if OS.has_feature("web"):await prepare_rooms_web(target, false)
 	else:prepare_room_cache(target)
@@ -294,6 +293,10 @@ func _ready() -> void:
 	sync_room_theme()
 	touch_mode = true
 	show_menu()
+	if debug_mode:
+		debug_overlay = load("res://scripts/debug_menu.gd").new()
+		debug_overlay.game = self
+		add_child(debug_overlay)
 	get_viewport().size_changed.connect(layout_ui)
 	layout_ui()
 	if OS.has_feature("web"):
@@ -376,6 +379,8 @@ func persist() -> void:
 	save_data.held_item = held_item
 	if level==6:save_data.riddle_input=puzzle.duplicate()
 	persist_pending=false
+	# An inspection session may use the saved world as a starting point.
+	if debug_mode:return
 	# Compact JSON: the save is rewritten on every checkpoint, and an
 	# indented dump of the whole state took several ms per write.
 	var text:=JSON.stringify(save_data)
@@ -863,6 +868,8 @@ func sync_room_theme() -> void:
 # and build_level() detaches the live containers before reusing them.
 func cache_current_room(copy:bool=true) -> void:
 	var state:Dictionary={"saved_at":time}
+	if debug_mode:
+		state.debug_spawn = room_cache.get(level, {}).get("debug_spawn", player)
 	for field in ROOM_FIELDS:
 		var value:Variant=get(field)
 		state[field]=value.duplicate(true) if copy and (value is Array or value is Dictionary) else value
@@ -1190,6 +1197,7 @@ func press_riddle_symbol(id: String, pos: Vector2) -> void:
 
 func check_riddle_chest() -> void:
 	if chest_open:show_card();return
+	if debug_mode:finish_game();return
 	if not rune_stones.ready():notify(tx("rune_need_all"));return
 	for id in save_data.riddle_letters:
 		if id not in save_data.letters:notify(tx("puzzle_notes_missing"));return
@@ -1827,7 +1835,7 @@ func touch_button_at(node: Node, pos: Vector2) -> Button:
 	return null
 
 func _input(event: InputEvent) -> void:
-	if DEBUG_MODE and shadow_debug_overlay!=null and shadow_debug_overlay.handle_touch(event):
+	if debug_overlay != null and debug_overlay.handle_touch(event):
 		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventMouseButton or event is InputEventMouseMotion or event is InputEventScreenTouch or event is InputEventScreenDrag:
@@ -2442,7 +2450,7 @@ func use_exit(walking: bool = false) -> void:
 		save_data.gate_keys.erase(level)
 		save_data.gate_key_drops.erase(str(level))
 		save_data.open_gates.append(level);persist();sfx("gate_unlock");gate_creak_delay=.14;haptic(30)
-		if OS.has_feature("web"):
+		if OS.has_feature("web") and not debug_mode:
 			JavaScriptBridge.eval("void window.gardenGateOpened?.(%d)" % level)
 		for door in objects:
 			if door.kind=="doorway" and door.id=="exit":door.unlock_time=time
@@ -3461,6 +3469,57 @@ func travel(destination: int) -> void:
 	# in the browser; they run on later frames, not in the crossing frame.
 	# Leaving the page still flushes the pending save (gardenSaveNow).
 	update_fog();find_nearest();update_hud();room_theme_frames=3;persist_soon()
+
+func debug_travel(destination: int) -> bool:
+	if not debug_mode or transition or not session_prepared or not room_cache.has(destination):
+		return false
+	if reply_deposit_active or (playing and paused and not is_instance_valid(modal)):
+		return false
+
+	transition = true
+	world_tools.stop_drill()
+	drill_touch_id = -1
+	beam_pond.riding = -1
+	beam_pond.hop = 0.0
+	if destination != level:
+		if room_bound_item():
+			return_held_tool()
+		companion.save()
+		arena_save.capture()
+		cache_current_room(false)
+		activate_cached_room(destination, false)
+
+	var spawn: Vector2 = room_cache[destination].debug_spawn
+	if destination == TITLES.size() - 1:
+		for obj in objects:
+			if obj.id == "final":
+				spawn = obj.pos + Vector2(0, 52)
+				break
+	player = spawn if valid_ground(spawn) and not blocked(spawn) else accessory_drop_position(spawn)
+	health = maxi(1, health)
+	invincible = maxf(1.0, invincible)
+	task_time = 0
+	rpg_windup = -1
+	resting = ""
+	moving = false
+	walk_facing = Vector2.UP
+	direction = 0
+	stride_distance = 0
+	royal_cloth.reset()
+	save_data.started = true
+	save_data.level = destination
+	playing = true
+	clear_modal()
+	transition = false
+	companion.restore()
+	camera = camera_target()
+	room_theme_frames = -1
+	sync_room_theme()
+	find_nearest()
+	update_hud()
+	update_fog()
+	queue_redraw()
+	return true
 
 func begin_task(kind: String, target: Vector2, duration: float) -> void:
 	task_return_direction=direction;task_return_facing=walk_facing;task_return_aim=aim
@@ -4552,18 +4611,10 @@ func prepare_grass_details() -> void:
 		grass_texture=garden_lawn.prepare(image,lawn_stamps,piles,garden_quest.state().grass)
 		return
 	if level==0:
-		if DEBUG_MODE:hedge_shadow_base=image.duplicate()
+		if debug_mode:hedge_shadow_base=image.duplicate()
 		await bake_hedge_shadow(image)
 	grass_texture=ImageTexture.create_from_image(image)
 	note_flowers.ground_built(grass_texture,image)
-
-func setup_shadow_debug()->void:
-	var overlay:=CanvasLayer.new()
-	overlay.set_script(preload("res://scripts/shadow_debug.gd"))
-	# Supply the game reference without requiring a scene file.
-	overlay.game=self
-	shadow_debug_overlay=overlay
-	add_child(overlay)
 
 func refresh_debug_hedge_shadow()->void:
 	if hedge_shadow_base==null or not room_cache.has(0):return
