@@ -18,6 +18,9 @@ def generate():
   for x,y in [(3,3),(27,27)]:
    d.rectangle((x,y,x+1,y),fill=hi);d.point((x,y+1),fill=hi)
   save(im,f'frame_{state}.png')
+  if state=='panel':
+   box(4,1,(0,0,0,0))
+   save(im,'frame_photo.png')
  # 24x18 source means final 48x36; all petals/leaves are deliberate clusters.
  im=Image.new('RGBA',(24,18));d=ImageDraw.Draw(im)
  d.line([(1,17),(2,12),(5,8),(10,5),(17,5),(22,8)],fill='#354b3d',width=2)

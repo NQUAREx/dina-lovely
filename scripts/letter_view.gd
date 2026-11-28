@@ -30,10 +30,19 @@ func _ready() -> void:
     title.position = Vector2(30, 58 if is_instance_valid(stack_view) else 38)
     title.size = Vector2(370, 70 if is_instance_valid(stack_view) else 90)
     paper.add_child(title)
+
+    var image_path := str(letter.get("image", ""))
+    var photo: Texture2D
+    if not image_path.is_empty() and ResourceLoader.exists(image_path, "Texture2D"):
+        photo = load(image_path) as Texture2D
+    var text_top := 140.0
+    if photo != null:
+        text_top = title.position.y + title.get_combined_minimum_size().y + 10.0
     text_scroll = ScrollContainer.new()
-    text_scroll.position = Vector2(30, 140)
-    text_scroll.size = Vector2(404, 440)
+    text_scroll.position = Vector2(30, text_top)
+    text_scroll.size = Vector2(404, paper.size.y - 36.0 - text_top)
     text_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+    text_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
     paper.add_child(text_scroll)
     ruling = Control.new()
     ruling.set_script(preload("res://scripts/letter_ruling.gd"))
@@ -49,11 +58,8 @@ func _ready() -> void:
     column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     column.add_theme_constant_override("separation", 18)
     text_scroll.add_child(column)
-    var image_path := str(letter.get("image", ""))
-    if not image_path.is_empty() and ResourceLoader.exists(image_path, "Texture2D"):
-        var photo := load(image_path) as Texture2D
-        if photo != null:
-            column.add_child(framed_photo(photo))
+    if photo != null:
+        column.add_child(framed_photo(photo))
     var body := RichTextLabel.new()
     body.fit_content = true
     body.scroll_active = false
@@ -112,26 +118,46 @@ func framed_photo(photo: Texture2D) -> MarginContainer:
     photo_block.add_theme_constant_override("margin_left", 2)
     photo_block.add_theme_constant_override("margin_right", 2)
 
-    var frame := PanelContainer.new()
+    var frame := Control.new()
     frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
-    var style: StyleBoxTexture = game.panel_style(Color("242538"))
-    for side in [SIDE_LEFT, SIDE_TOP, SIDE_RIGHT, SIDE_BOTTOM]:
-        style.set_content_margin(side, 12)
-    style.content_margin_top = 30
-    frame.add_theme_stylebox_override("panel", style)
     photo_block.add_child(frame)
-    game.decorate_panel(frame)
 
-    var picture := TextureRect.new()
-    picture.texture = photo
-    picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-    picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-    picture.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
-    picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
     var image_size := photo.get_size()
     var scale_to_fit := minf(362.0 / image_size.x, 272.0 / image_size.y)
-    picture.custom_minimum_size = (image_size * scale_to_fit).round()
+    const FRAME_INSET := 8.0
+    frame.custom_minimum_size = (image_size * scale_to_fit).round() + Vector2.ONE * FRAME_INSET * 2.0
+
+    # Crop a little off every original edge before drawing beneath the stepped bevel.
+    var crop_margin := (image_size * 0.025).round()
+    var cropped_photo := AtlasTexture.new()
+    cropped_photo.atlas = photo
+    cropped_photo.region = Rect2(crop_margin, image_size - crop_margin * 2.0)
+    cropped_photo.filter_clip = true
+    var picture := TextureRect.new()
+    picture.texture = cropped_photo
+    picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+    picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+    picture.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+    picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
     frame.add_child(picture)
+    picture.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    picture.offset_left = FRAME_INSET
+    picture.offset_top = FRAME_INSET
+    picture.offset_right = -FRAME_INSET
+    picture.offset_bottom = -FRAME_INSET
+
+    var border := Panel.new()
+    border.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    var style: StyleBoxTexture = game.panel_style(Color("242538"))
+    style.texture = preload("res://assets/ui/frame_photo.png")
+    border.add_theme_stylebox_override("panel", style)
+    frame.add_child(border)
+    border.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+    var ornaments := Control.new()
+    ornaments.set_script(preload("res://scripts/ui_pattern.gd"))
+    ornaments.panel = frame
+    frame.add_child(ornaments)
     return photo_block
 
 func close() -> void:
