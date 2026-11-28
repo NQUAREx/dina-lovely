@@ -115,6 +115,16 @@ import hashlib
 pack=p.parent/'index.pck'
 version=hashlib.sha256(pack.read_bytes()).hexdigest()[:12]
 name='game.'+version+'.pck'
+import subprocess
+import tempfile
+with tempfile.TemporaryDirectory() as temporary:
+ full_pack=Path(temporary)/'full.pck'
+ subprocess.run([str(root/'tools/godot.sh'),'--headless','--export-pack','Web Full',str(full_pack)],check=True)
+ full_name='full.'+hashlib.sha256(full_pack.read_bytes()).hexdigest()[:12]+'.pck'
+ shutil.copyfile(full_pack,p.parent/full_name)
+for old in (p.parent).glob('full.*.pck'):
+ if old.name!=full_name:old.unlink()
+
 # A previously loaded HTML document may still request the preceding release
 # while the CDN and installed web apps pick up the new entrypoint.
 previous_loader=p.parent/'asset-loader.js'
@@ -158,6 +168,7 @@ for old in p.parent.glob('engine.*.wasm.gz'):
  if old.name!=wasm_name:old.unlink()
 (p.parent/wasm_name).write_bytes(compressed)
 asset_sizes={wasm_name:len(compressed),'index.wasm':wasm.stat().st_size,name:pack.stat().st_size}
+asset_sizes[full_name]=(p.parent/full_name).stat().st_size
 for old in previous[:1]:asset_sizes[old.name]=old.stat().st_size
 loader=(root/'tools/asset_loader.js').read_text().replace('__WASM_GZIP__',wasm_name).replace('__ASSET_SIZES__',json.dumps(asset_sizes))
 (p.parent/'asset-loader.js').write_text(loader)
@@ -180,4 +191,7 @@ for target,variant in [(p,content),(p.parent/'play.html',main_content)]:
  document=re.sub(r'<title>.*?</title>','<title>'+html.escape(variant['game_title'])+'</title>',base_document,flags=re.S)
  document=re.sub(r'<meta name="apple-mobile-web-app-title"[^>]*>','',document)
  document=document.replace('</head>','<meta name="apple-mobile-web-app-title" content="'+html.escape(variant['app_short_name'],quote=True)+'"></head>')
+ if target!=p:
+  full_config={**config,'mainPack':full_name,'fileSizes':{**config['fileSizes'],full_name:asset_sizes[full_name]}}
+  document=re.sub(r'const GODOT_CONFIG = \{.*?\};',lambda _: 'const GODOT_CONFIG = '+json.dumps(full_config,separators=(',',':'))+';',document,count=1)
  target.write_text(document)

@@ -140,7 +140,7 @@
   }
   const ipad=/iPad/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
   if(ipad)selected=false;
-  if(ipad&&location.pathname.endsWith('/play.html')){location.replace(new URL('./'+location.search,location.href));await new Promise(()=>{});}
+  if(!selected&&location.pathname.endsWith('/play.html')){location.replace(new URL('./'+location.search,location.href));await new Promise(()=>{});}
   const file=selected?'letters.backup.json':'letters.json';
   if(selected&&!location.pathname.endsWith('/play.html')){location.replace(new URL('play.html'+location.search,location.href));await new Promise(()=>{});}
   if(ios&&standalone){
