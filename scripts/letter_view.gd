@@ -103,14 +103,24 @@ func _ready() -> void:
     # Apply before the very first draw: never expose a full-size page at (0,0).
     update_pose(0.0)
 
-func framed_photo(photo: Texture2D) -> PanelContainer:
+func framed_photo(photo: Texture2D) -> MarginContainer:
+    var photo_block := MarginContainer.new()
+    photo_block.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+    photo_block.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    # Leave room for the menu ornaments inside the scroll clip.
+    photo_block.add_theme_constant_override("margin_top", 24)
+    photo_block.add_theme_constant_override("margin_left", 2)
+    photo_block.add_theme_constant_override("margin_right", 2)
+
     var frame := PanelContainer.new()
-    frame.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
     frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
     var style: StyleBoxTexture = game.panel_style(Color("242538"))
     for side in [SIDE_LEFT, SIDE_TOP, SIDE_RIGHT, SIDE_BOTTOM]:
         style.set_content_margin(side, 12)
+    style.content_margin_top = 30
     frame.add_theme_stylebox_override("panel", style)
+    photo_block.add_child(frame)
+    game.decorate_panel(frame)
 
     var picture := TextureRect.new()
     picture.texture = photo
@@ -122,7 +132,7 @@ func framed_photo(photo: Texture2D) -> PanelContainer:
     var scale_to_fit := minf(362.0 / image_size.x, 272.0 / image_size.y)
     picture.custom_minimum_size = (image_size * scale_to_fit).round()
     frame.add_child(picture)
-    return frame
+    return photo_block
 
 func close() -> void:
     game.note_flowers.closed[str(letter.get("id",""))] = true
