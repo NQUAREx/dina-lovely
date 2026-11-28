@@ -3490,11 +3490,6 @@ func debug_travel(destination: int) -> bool:
 		activate_cached_room(destination, false)
 
 	var spawn: Vector2 = room_cache[destination].debug_spawn
-	if destination == TITLES.size() - 1:
-		for obj in objects:
-			if obj.id == "final":
-				spawn = obj.pos + Vector2(0, 52)
-				break
 	player = spawn if valid_ground(spawn) and not blocked(spawn) else accessory_drop_position(spawn)
 	health = maxi(1, health)
 	invincible = maxf(1.0, invincible)
@@ -3511,6 +3506,8 @@ func debug_travel(destination: int) -> bool:
 	playing = true
 	clear_modal()
 	transition = false
+	if destination == TITLES.size() - 1:
+		position_at_debug_chest()
 	companion.restore()
 	camera = camera_target()
 	room_theme_frames = -1
@@ -3520,6 +3517,19 @@ func debug_travel(destination: int) -> bool:
 	update_fog()
 	queue_redraw()
 	return true
+
+func position_at_debug_chest() -> void:
+	var entrance := player
+	var chest_index := objects.find_custom(func(obj):return obj.id == "final")
+	if chest_index < 0:return
+	var chest: Dictionary = objects[chest_index]
+	for offset in [Vector2(0, 46), Vector2(-36, 32), Vector2(36, 32), Vector2(0, 24)]:
+		var point: Vector2 = chest.pos + offset
+		if not valid_ground(point) or blocked(point):continue
+		player = point
+		find_nearest()
+		if nearest >= 0 and objects[nearest].id == "final":return
+	player = entrance
 
 func begin_task(kind: String, target: Vector2, duration: float) -> void:
 	task_return_direction=direction;task_return_facing=walk_facing;task_return_aim=aim
