@@ -7,6 +7,7 @@ var start := Vector2.ZERO
 var age := 0.0
 var paper: Control
 var text_scroll: ScrollContainer
+var ruling: Control
 var close_button: Button
 var title: Label
 var stack_view: Control
@@ -32,8 +33,9 @@ func _ready() -> void:
     text_scroll = ScrollContainer.new()
     text_scroll.position = Vector2(30, 140)
     text_scroll.size = Vector2(404, 440)
+    text_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
     paper.add_child(text_scroll)
-    var ruling := Control.new()
+    ruling = Control.new()
     ruling.set_script(preload("res://scripts/letter_ruling.gd"))
     ruling.scroll = text_scroll
     ruling.position = text_scroll.position
@@ -45,7 +47,13 @@ func _ready() -> void:
     text_scroll.get_v_scroll_bar().value_changed.connect(func(_value):ruling.queue_redraw())
     var column := VBoxContainer.new()
     column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    column.add_theme_constant_override("separation", 18)
     text_scroll.add_child(column)
+    var image_path := str(letter.get("image", ""))
+    if not image_path.is_empty() and ResourceLoader.exists(image_path, "Texture2D"):
+        var photo := load(image_path) as Texture2D
+        if photo != null:
+            column.add_child(framed_photo(photo))
     var body := RichTextLabel.new()
     body.fit_content = true
     body.scroll_active = false
@@ -54,6 +62,8 @@ func _ready() -> void:
     body.add_theme_font_size_override("normal_font_size", 24)
     body.add_theme_color_override("default_color", game.INK)
     column.add_child(body)
+    ruling.body = body
+    body.item_rect_changed.connect(ruling.queue_redraw)
     body.add_text(str(letter.get("body_text", letter.text)))
     if letter.has("clue_room"):
         body.add_text("\n\n"+game.tx("riddle_note_heading")+"\n")
@@ -77,13 +87,6 @@ func _ready() -> void:
             body.add_image(icon, int(34.0*crop.size.x/maxi(1,crop.size.y)), 34, Color.WHITE, INLINE_ALIGNMENT_CENTER)
             offset = marker.get_end()
         body.add_text(clue.substr(offset))
-    if not str(letter.get("image", "")).is_empty() and ResourceLoader.exists(letter.image):
-        var picture := TextureRect.new()
-        picture.texture = load(letter.image)
-        picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-        picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-        picture.custom_minimum_size = Vector2(380, 180)
-        column.add_child(picture)
     close_button = Button.new()
     close_button.icon = preload("res://assets/close_icon.png")
     close_button.expand_icon = true
@@ -99,6 +102,27 @@ func _ready() -> void:
         age = 1.5
     # Apply before the very first draw: never expose a full-size page at (0,0).
     update_pose(0.0)
+
+func framed_photo(photo: Texture2D) -> PanelContainer:
+    var frame := PanelContainer.new()
+    frame.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+    frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    var style: StyleBoxTexture = game.panel_style(Color("242538"))
+    for side in [SIDE_LEFT, SIDE_TOP, SIDE_RIGHT, SIDE_BOTTOM]:
+        style.set_content_margin(side, 12)
+    frame.add_theme_stylebox_override("panel", style)
+
+    var picture := TextureRect.new()
+    picture.texture = photo
+    picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+    picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+    picture.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+    picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    var image_size := photo.get_size()
+    var scale_to_fit := minf(362.0 / image_size.x, 272.0 / image_size.y)
+    picture.custom_minimum_size = (image_size * scale_to_fit).round()
+    frame.add_child(picture)
+    return frame
 
 func close() -> void:
     game.note_flowers.closed[str(letter.get("id",""))] = true
@@ -128,7 +152,7 @@ func update_pose(delta: float) -> void:
         paper.rotation = lerpf(stack_rotation, 0, progress) - sin(progress * PI) * .045
         paper.position = stack_rect.position.lerp(destination, progress) + Vector2(0, -sin(progress * PI) * 44)
         paper.modulate.a = 1.0
-        for node in [text_scroll, close_button, title]:
+        for node in [ruling, text_scroll, close_button, title]:
             node.modulate.a = smoothstep(.45, .9, progress)
         close_button.disabled = age < .7 or returning
         if returning and return_age >= .5:
@@ -144,7 +168,7 @@ func update_pose(delta: float) -> void:
         paper.rotation = sin(progress * PI) * -.1
         paper.position = (start + Vector2(-15, -65)).lerp(destination, progress)
         paper.modulate.a = clampf((age - .28) / .2, 0, 1)
-        for node in [text_scroll, close_button, title]:
+        for node in [ruling, text_scroll, close_button, title]:
             node.modulate.a = clampf((age - 1.25) * 5, 0, 1)
         close_button.disabled = age < 1.5
     queue_redraw()
