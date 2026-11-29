@@ -407,7 +407,6 @@ func sprite_index(obj:Dictionary)->int:
 	match obj.kind:
 		"garden_grass":return variant
 		"garden_bush":return [8,16,24,32,36][bush_phase(obj.id)]+variant
-		"garden_shears":return 40
 		"garden_basket":return 47 if basket_filled(obj.id) else 45
 		"garden_table":return 48+mini(state().delivered_baskets.size(),BASKETS_REQUIRED)
 	return 0
@@ -417,10 +416,10 @@ func warm_up()->void:
 	for kind in ["basket","shears"]:icon(kind)
 
 func warm_up_outlines()->void:
-	# Highlight rings of every garden sprite (grass, bush phases, shears,
+	# Highlight rings from the garden atlas (grass, bush phases,
 	# baskets, table, overgrown trees), built before play instead of on the
 	# first highlight.
-	var indices:={40:true,45:true,47:true}
+	var indices:={45:true,47:true}
 	for count in range(BASKETS_REQUIRED+1):indices[48+count]=true
 	if g.room_cache.has(5):
 		for obj in g.room_cache[5].objects:
@@ -482,6 +481,10 @@ func hint_source(kind:String)->Image:
 	return frame
 
 func draw_object(obj:Dictionary,pos:Vector2,highlighted:bool)->void:
+	if obj.kind=="garden_shears":
+		if highlighted:g.draw_pickup_outline("shears",pos,g.TABLE_TOOL_SCALE)
+		g.draw_sprite("shears",pos,Color.WHITE,g.TABLE_TOOL_SCALE)
+		return
 	var index:int=obj.garden_tree_sprite if tree_needs_trim(obj) else sprite_index(obj)
 	var box:=Rect2(pos-ANCHOR*2.0,TILE_SIZE*2.0)
 	var source:=region(index)

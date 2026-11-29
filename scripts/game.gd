@@ -23,6 +23,7 @@ const DIG_TOOL_KINDS := ["quest_axe","pickaxe","shovel"]
 const LARGE_SPRITE_KINDS := ["house","pond"]
 const CRATE_KINDS := ["crate","weapon_crate"]
 const FINAL_TOOL_KINDS := ["axe","shears","drill"]
+const TABLE_TOOL_SCALE := .65
 const SEAT_KINDS := ["seat","swing"]
 const FRUIT_KINDS := ["berries","tree_apples"]
 const EMBEDDED_KINDS := ["berries","tree_apples","hedge_tree_apples","hedge_target"]
@@ -2056,7 +2057,8 @@ func item_display_position(obj: Dictionary) -> Vector2:
 	return pos
 
 func item_visual_bounds(obj: Dictionary) -> Rect2:
-	if level==5 and (obj.kind in garden_quest.KINDS or garden_quest.tree_needs_trim(obj)):return garden_quest.bounds(obj)
+	var garden_shears:bool=obj.kind=="garden_shears"
+	if level==5 and not garden_shears and (obj.kind in garden_quest.KINDS or garden_quest.tree_needs_trim(obj)):return garden_quest.bounds(obj)
 	var position:Vector2=item_display_position(obj)
 	if obj.kind=="berries" and hedge_field!=null:
 		var bounds:=Rect2()
@@ -2071,6 +2073,7 @@ func item_visual_bounds(obj: Dictionary) -> Rect2:
 	if obj.kind=="quest_tree":return Rect2(position+Vector2(-64,-172),Vector2(128,192))
 	var name:String=rune_stones.texture(obj) if obj.kind=="riddle_stone" or (level==6 and obj.kind=="stone") else "house_door_open" if obj.kind=="house_door" and obj.get("opened",false) else "accessory_"+str(obj.accessory) if obj.kind=="accessory" else ("flashlight" if obj.get("ground_tool",false) else "flashlight_rest") if obj.kind=="stand_flashlight" else obj.kind
 	if name=="quest_axe":name="axe"
+	if garden_shears:name="shears"
 	if name=="quest_pebble":name+="%d"%int(obj.get("stone_variant",0))
 	if not sprites.has(name):return Rect2(position-Vector2(24,32),Vector2(48,32))
 	if not label_sprite_bounds.has(name):
@@ -2082,7 +2085,7 @@ func item_visual_bounds(obj: Dictionary) -> Rect2:
 		var result:=Rect2(position+local.position.rotated(float(obj.get("ground_angle",PI/2))),Vector2.ZERO)
 		for corner in [local.position,local.position+Vector2(local.size.x,0),local.end,local.position+Vector2(0,local.size.y)]:result=result.expand(position+corner.rotated(float(obj.get("ground_angle",PI/2))))
 		return result
-	var scale_factor:=.65 if obj.get("on_table",false) or obj.kind in ["quest_axe","pickaxe","shovel"] else 3.0 if obj.kind=="chest" and obj.id=="final" else .5 if obj.kind=="gate_key" else .7 if obj.kind=="skull_relic" else 2.0 if obj.kind=="house_door" else 1.0
+	var scale_factor:=TABLE_TOOL_SCALE if obj.get("on_table",false) or garden_shears else .65 if obj.kind in DIG_TOOL_KINDS else 3.0 if obj.kind=="chest" and obj.id=="final" else .5 if obj.kind=="gate_key" else .7 if obj.kind=="skull_relic" else 2.0 if obj.kind=="house_door" else 1.0
 	var bounds:=Rect2(position+(source.position*2-Vector2(32,86))*scale_factor,source.size*2*scale_factor)
 	if level==6 and obj.kind=="stone":bounds=bounds.expand(position+Vector2(0,-60))
 	return bounds
@@ -3264,12 +3267,12 @@ func _draw_world() -> void:
 				elif item.get("ground_tool",false):
 					draw_set_transform(p,float(item.get("ground_angle",PI/2)));draw_pickup_outline(highlight,Vector2(0,20),.65);draw_set_transform(Vector2.ZERO)
 				elif item.get("integrated_tree",false):draw_pickup_outline(highlight,p,1.0)
-				else:draw_pickup_outline(highlight,screen(item_display_position(item)),.65 if item.get("on_table",false) or kind in DIG_TOOL_KINDS else 3.0 if kind=="chest" and item.id=="final" else .5 if kind=="gate_key" else .7 if kind=="skull_relic" else 2.0 if kind=="house_door" else 1.0)
+				else:draw_pickup_outline(highlight,screen(item_display_position(item)),TABLE_TOOL_SCALE if item.get("on_table",false) else .65 if kind in DIG_TOOL_KINDS else 3.0 if kind=="chest" and item.id=="final" else .5 if kind=="gate_key" else .7 if kind=="skull_relic" else 2.0 if kind=="house_door" else 1.0)
 			if not item.has("wall") and item.id!="buried" and not item.get("integrated_tree",false) and kind not in SELF_SHADOWED_KINDS:
 				draw_object_shadows(item,kind,p)
 			if item.get("ground_tool",false):
 				draw_set_transform(p,float(item.get("ground_angle",PI/2)));draw_sprite("flashlight" if kind=="stand_flashlight" else kind,Vector2(0,20),Color.WHITE,.65);draw_set_transform(Vector2.ZERO)
-			elif item.get("on_table",false):draw_sprite(kind,p,Color.WHITE,.65)
+			elif item.get("on_table",false):draw_sprite(kind,p,Color.WHITE,TABLE_TOOL_SCALE)
 			elif kind in DIG_TOOL_KINDS:draw_sprite(kind,screen(item_display_position(item)),Color.WHITE,.65)
 			elif kind=="quest_pebble":draw_sprite("quest_pebble"+str(item.get("stone_variant",0)),p)
 			elif kind=="quest_falling":dig_quest.draw_falling(item,p)
@@ -5261,7 +5264,7 @@ func garden_bed_layers(point:Vector2,id:String) -> Array[Dictionary]:
 func garden_obstacle_mask(obj:Dictionary) -> Dictionary:
 	var kind:String=obj.kind
 	if kind in garden_quest.KINDS:
-		return {"bounds":garden_quest.bounds(obj)} if garden_quest.visible(obj) else {}
+		return {"bounds":item_visual_bounds(obj)} if garden_quest.visible(obj) else {}
 	if garden_quest.tree_needs_trim(obj):return {"bounds":garden_quest.bounds(obj)}
 	if kind in ["doorway","pet_cat","dug"] or (kind=="accessory" and not available(obj)):return {}
 	if (obj.id=="can" and garden_can) or (obj.id=="rake" and save_data.rake) or (obj.id=="fertilizer" and has_fertilizer):return {}
