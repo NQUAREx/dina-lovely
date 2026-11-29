@@ -231,23 +231,33 @@
   return gateDeviceId;
  }
 
- window.gardenGateOpened = async room => {
-  if (!Number.isInteger(room) || room < 0 || room > 5) return;
+ async function sendTelemetry(path, fields) {
   const endpoint = getReplyEndpoint();
   if (!endpoint) return;
-  const body = new URLSearchParams({
-   room: String(room),
-   device: getGateDeviceId(),
-   mode: window.gardenContent.demo_mode ? 'demo' : 'full',
-  });
   try {
-   await fetch(new URL('/gate', endpoint), {
+   const body = new URLSearchParams({
+    ...fields,
+    device: getGateDeviceId(),
+    mode: window.gardenContent.demo_mode ? 'demo' : 'full',
+   });
+   await fetch(new URL(path, endpoint), {
     method: 'POST', body, keepalive: true, credentials: 'omit', redirect: 'error',
    });
   } catch {}
+ }
+
+ window.gardenGateOpened = async room => {
+  if (!Number.isInteger(room) || room < 0 || room > 5) return;
+  await sendTelemetry('/gate', { room: String(room) });
  };
 
  let launch;window.gardenLaunch=new Promise(r=>launch=r);
+ function startGame() {
+  launch();
+  if (!new URLSearchParams(location.search).has('debug')) {
+   setTimeout(() => void sendTelemetry('/start'), 0);
+  }
+ }
  const style=document.createElement('style');style.textContent=`@font-face{font-family:GardenLetter;src:url('letter-body.ttf?v=2053bce4ba63') format('truetype');font-display:swap}@font-face{font-family:GardenLetterTitle;src:url('letter-title.ttf?v=2053bce4ba63') format('truetype');font-display:swap}html,body{margin:0;background:#242538;overscroll-behavior:none;height:100%;touch-action:none}#mobile-gate,#portrait-gate{position:fixed;inset:0;bottom:calc(-1 * env(safe-area-inset-bottom,0px));box-sizing:border-box;z-index:2000;background:radial-gradient(ellipse at top,#55435d,#242538 75%);color:#f5e3cf;display:grid;place-content:center;padding:max(28px,env(safe-area-inset-top)) 28px max(28px,env(safe-area-inset-bottom));text-align:center;font:17px/1.6 GardenLetter,sans-serif}#mobile-gate h1{font-size:28px;line-height:1.3;color:#f5e3cf}#mobile-gate p,#mobile-gate li{font:18px/1.5 GardenLetter,sans-serif;color:#f5e3cf;margin:8px 0}#mobile-gate button{padding:18px 28px;border:1px solid #df9eb9;border-radius:18px;color:#fff0dc;background:#76556f;font:30px GardenLetter,sans-serif;margin-top:24px}#mobile-gate ol{text-align:left;max-width:340px}#portrait-gate{display:none;font-size:24px;z-index:3000}@media(orientation:landscape){#portrait-gate{display:grid}}canvas{touch-action:none}`;document.head.append(style);
  addEventListener('DOMContentLoaded',async()=>{
   const loaded=await liveContent;
@@ -429,17 +439,17 @@
   }else{
    const heading=document.createElement('h1');heading.textContent=loaded.game_title;gate.append(heading);
    for(const key of ['launch_intro','launch_goal','launch_sound_title','launch_sound_detail','launch_ios_sound'])add('p',key);
-   const button=add('button','launch_button');button.onclick=async()=>{
+   const button=add('button','launch_button');button.addEventListener('click',async()=>{
     if(ios){
      // Keep the video attached inside the gesture. Engine downloads can begin
      // while the first frame is pending; room generation still waits for it.
      gate.remove();
-     try{window.gardenShowLoading();}finally{launch();}
+     try{window.gardenShowLoading();}finally{startGame();}
      return;
     }
     gate.remove();
     window.gardenShowLoading();
-    launch();
+    startGame();
     try{screen.orientation?.lock?.('portrait').catch(()=>{});}catch{}
     // Cosmetic assets must never keep the engine waiting.
     const decoded=await loadingHeroReady;
@@ -460,7 +470,7 @@
     await Promise.all(animations.map(animation=>animation.ready));
     const walkStart=document.timeline.currentTime;
     for(const animation of animations)animation.startTime=walkStart;
-   };
+   },{once:true});
   }
   const credits=add('a','audio_credits');credits.href='audio-credits.html';credits.target='_blank';credits.rel='noopener';credits.style.cssText='color:#c3a7b8;font:12px GardenLetter,sans-serif;margin-top:24px';
   document.title=loaded.game_title;document.body.append(gate);

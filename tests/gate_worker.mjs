@@ -21,6 +21,8 @@ const env = {
   TELEGRAM_CHAT_ID: chat,
   GATE_PER_CLIENT: limit('gate-client'),
   GATE_TOTAL: limit('gate-total'),
+  START_PER_CLIENT: limit('start-client'),
+  START_TOTAL: limit('start-total'),
   REPLY_PER_CLIENT: limit('reply-client'),
   REPLY_TOTAL: limit('reply-total'),
 };
@@ -72,10 +74,34 @@ try {
   assert.equal(sent.length, 1);
 
   hits.length = 0;
+  const start = { device: event.device, mode: 'demo' };
+  const started = await post('/start', start);
+  assert.equal(started.status, 200);
+  assert.equal(started.headers.get('Access-Control-Allow-Origin'), gameOrigin);
+  assert.deepEqual(hits, [['start-client', fixtureIp], ['start-total', 'start']]);
+  assert.deepEqual(sent[1], {
+    chat_id: chat,
+    text: 'Love in Bloom · Игрок нажал «Начать»\nУстройство: Android · ID 0123456789ab\nВерсия: демо',
+  });
+  for (const invalid of [
+    { ...start, room: '0' },
+    { ...start, text: 'custom message' },
+    { device: start.device },
+    { ...start, device: 'x'.repeat(140) },
+    'device=unknown&device=unknown',
+  ]) assert.equal((await post('/start', invalid)).status, 400);
+  assert.equal((await post('/start', start, 'https://different.test')).status, 403);
+  limited = 'start-client';
+  assert.equal((await post('/start', start)).status, 429);
+  limited = 'start-total';
+  assert.equal((await post('/start', start)).status, 429);
+  assert.equal(sent.length, 2);
+
+  hits.length = 0;
   assert.equal((await post('/send', { text: '  existing reply  ' })).status, 200);
   assert.deepEqual(hits, [['reply-client', fixtureIp], ['reply-total', 'reply']]);
-  assert.deepEqual(sent[1], { chat_id: chat, text: 'existing reply' });
-  console.log('PASS gate notification routing, validation, privacy fields, rate limits and reply compatibility');
+  assert.deepEqual(sent[2], { chat_id: chat, text: 'existing reply' });
+  console.log('PASS gate and start notification routing, field validation, isolated limits and reply compatibility');
 } finally {
   globalThis.fetch = oldFetch;
 }

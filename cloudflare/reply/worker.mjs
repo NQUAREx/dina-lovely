@@ -1,6 +1,6 @@
 const MAX_BODY = 32 * 1024;
 const MAX_TEXT = 3500;
-const MAX_GATE_BODY = 128;
+const MAX_TELEMETRY_BODY = 128;
 const GATE_ROOMS = [
   'Лабиринт',
   'Тёмный коридор',
@@ -46,16 +46,22 @@ function deviceType(userAgent) {
   return 'Не определено';
 }
 
-function gateText(form, userAgent) {
-  const room = form.get('room');
+function telemetryText(form, userAgent, path) {
+  const isGate = path === '/gate';
   const device = form.get('device');
   const mode = form.get('mode');
-  if (form.size !== 3 || room === null || !/^[0-5]$/.test(room)
+  if (form.size !== (isGate ? 3 : 2)
       || device === null || !/^(?:[a-f0-9]{12}|unknown)$/.test(device)
       || (mode !== 'demo' && mode !== 'full')) return null;
 
+  let event = 'Love in Bloom · Игрок нажал «Начать»';
+  if (isGate) {
+    const room = form.get('room');
+    if (room === null || !/^[0-5]$/.test(room)) return null;
+    event = `Открыты ворота комнаты ${Number(room) + 1} «${GATE_ROOMS[Number(room)]}»`;
+  }
   return [
-    `Открыты ворота комнаты ${Number(room) + 1} «${GATE_ROOMS[Number(room)]}»`,
+    event,
     `Устройство: ${deviceType(userAgent)} · ID ${device === 'unknown' ? 'не определён' : device}`,
     `Версия: ${mode === 'demo' ? 'демо' : 'полная'}`,
   ].join('\n');
@@ -69,8 +75,9 @@ export default {
     const reply = (status) => Response.json({ ok: status === 200 }, { status, headers });
 
     const path = new URL(request.url).pathname;
-    if (path !== '/send' && path !== '/gate') return reply(404);
-    const isGate = path === '/gate';
+    if (path !== '/send' && path !== '/gate' && path !== '/start') return reply(404);
+    const route = path === '/send' ? 'reply' : path.slice(1);
+    const binding = route.toUpperCase();
     if (!origin || origin !== env.GAME_ORIGIN) return reply(403);
     if (request.method === 'OPTIONS') {
       headers['Access-Control-Allow-Methods'] = 'POST';
@@ -84,16 +91,16 @@ export default {
     let stage = 'client_limit';
     try {
       const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
-      const perClientLimit = isGate ? env.GATE_PER_CLIENT : env.REPLY_PER_CLIENT;
+      const perClientLimit = env[binding + '_PER_CLIENT'];
       if (!(await perClientLimit.limit({ key: ip })).success) return reply(429);
       stage = 'request_body';
-      const form = await readForm(request, isGate ? MAX_GATE_BODY : MAX_BODY);
+      const form = await readForm(request, route === 'reply' ? MAX_BODY : MAX_TELEMETRY_BODY);
       if (!form) return reply(400);
-      const text = isGate ? gateText(form, request.headers.get('User-Agent') || '') : replyText(form);
+      const text = route === 'reply' ? replyText(form) : telemetryText(form, request.headers.get('User-Agent') || '', path);
       if (!text) return reply(400);
       stage = 'total_limit';
-      const totalLimit = isGate ? env.GATE_TOTAL : env.REPLY_TOTAL;
-      if (!(await totalLimit.limit({ key: isGate ? 'gate' : 'reply' })).success) return reply(429);
+      const totalLimit = env[binding + '_TOTAL'];
+      if (!(await totalLimit.limit({ key: route })).success) return reply(429);
       stage = 'telegram_request';
       if (!/^\d+:[A-Za-z0-9_-]+$/.test(env.TELEGRAM_BOT_TOKEN)) {
         console.warn('Telegram bot secret has invalid format');

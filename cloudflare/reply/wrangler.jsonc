@@ -25,6 +25,16 @@
       "name": "GATE_TOTAL",
       "namespace_id": "4170604",
       "simple": { "limit": 12, "period": 60 }
+    },
+    {
+      "name": "START_PER_CLIENT",
+      "namespace_id": "4170605",
+      "simple": { "limit": 6, "period": 60 }
+    },
+    {
+      "name": "START_TOTAL",
+      "namespace_id": "4170606",
+      "simple": { "limit": 12, "period": 60 }
     }
   ]
 }

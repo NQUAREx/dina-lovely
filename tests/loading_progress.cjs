@@ -5,7 +5,9 @@ const path = require('node:path');
 const { chromium } = require(process.env.PLAYWRIGHT_PATH || 'playwright');
 
 const docs = path.resolve(__dirname, '../docs');
-const content = fs.readFileSync(path.resolve(__dirname, '../content/letters.json'));
+const fixture = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../content/letters.json')));
+fixture.reply_delivery.endpoint = 'https://relay.example.test/send';
+const content = JSON.stringify(fixture);
 const types = { '.js': 'text/javascript', '.mp4': 'video/mp4', '.png': 'image/png', '.ttf': 'font/ttf' };
 const server = http.createServer((req, res) => {
   const name = path.basename(new URL(req.url, 'http://localhost').pathname);
@@ -19,9 +21,12 @@ const server = http.createServer((req, res) => {
   fs.createReadStream(file).pipe(res);
 });
 
-async function check(browser, ios, failVideo = false, stallFrames = false) {
+async function check(browser, ios, failVideo = false, stallFrames = false, debug = false) {
   const page = await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,
     userAgent:ios ? 'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Mobile Safari/604.1' : 'Mozilla/5.0 (Linux; Android 14) Chrome/153 Mobile'});
+  const starts = [];
+  let finishTelemetry;
+  const telemetryResponse = new Promise(resolve => { finishTelemetry = resolve; });
   try {
     if (ios) await page.addInitScript(() => Object.defineProperty(navigator,'standalone',{value:true}));
     if (stallFrames) await page.addInitScript(() => {
@@ -29,11 +34,21 @@ async function check(browser, ios, failVideo = false, stallFrames = false) {
     });
     if (failVideo) await page.route('**/*.mp4*', route => route.abort());
     await page.route('https://raw.githubusercontent.com/**', route => route.fulfill({contentType:'application/json',body:content}));
-    await page.goto('http://127.0.0.1:' + server.address().port);
+    await page.route('https://relay.example.test/start', async route => {
+      starts.push(new URLSearchParams(route.request().postData()));
+      await telemetryResponse;
+      await route.fulfill({status:502, headers:{'Access-Control-Allow-Origin':'*'}}).catch(()=>{});
+    });
+    await page.goto('http://127.0.0.1:' + server.address().port + (debug ? '/?debug' : '/'));
+    await page.locator('#mobile-gate button').waitFor();
+    assert.equal(starts.length, 0);
+    const startRequest = debug ? null : page.waitForRequest('https://relay.example.test/start');
     await page.locator('#mobile-gate button').tap();
     await page.waitForFunction(() => Promise.race([
       window.gardenLaunch.then(() => true), new Promise(resolve => setTimeout(() => resolve(false), 100)),
     ]));
+    if (startRequest) await startRequest;
+    // The API request is held until cleanup, so even a failed relay can't delay launch.
     if (ios) {
       await page.waitForFunction(() => window.gardenLoadingCanBuild === true);
       const movie = page.locator('#garden-loading video');
@@ -62,7 +77,12 @@ async function check(browser, ios, failVideo = false, stallFrames = false) {
     });
     await page.evaluate(() => window.gardenHideLoading());
     assert.equal(await page.locator('#garden-loading').count(), 0);
-  } finally {await page.close();}
+    assert.equal(starts.length, debug ? 0 : 1);
+    if (!debug) {
+      assert.equal(starts[0].get('mode'), 'demo');
+      assert.match(starts[0].get('device'), /^[a-f0-9]{12}$/);
+    }
+  } finally {finishTelemetry();await page.close();}
 }
 
 (async () => {
@@ -73,6 +93,7 @@ async function check(browser, ios, failVideo = false, stallFrames = false) {
     await check(browser,true,true);
     await check(browser,false);
     await check(browser,false,false,true);
-    console.log('PASS iOS playback, second launch, media fallback, Android byte progress and startup with stalled animations');
+    await check(browser,false,false,false,true);
+    console.log('PASS iOS and Android loading, launch with a stalled Telegram relay and debug telemetry suppression');
   } finally {await browser.close();server.close();}
 })().catch(error => {console.error(error);server.close();process.exitCode=1;});
