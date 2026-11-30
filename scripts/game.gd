@@ -1122,6 +1122,11 @@ func show_letter(id: String, journal: bool = false, source_stack: Control = null
 	for obj in objects:
 		if obj.id==id:view.start=screen(item_display_position(obj));break
 	root.add_child(view);modal=view
+	log_reading_open(id, "archive" if is_instance_valid(source_stack) else "journal" if journal else "world")
+
+func log_reading_open(id: String, source: String = "") -> void:
+	if OS.has_feature("web") and not debug_mode:
+		JavaScriptBridge.eval("void window.gardenReadingOpened?.(%s,%s)" % [JSON.stringify(id), JSON.stringify(source)])
 
 func show_letter_stack(obj: Dictionary) -> void:
 	clear_modal()
@@ -1237,6 +1242,7 @@ func show_card() -> void:
 	scroll.add_child(text)
 	box.add_child(button(tx("return_to_menu"), show_menu))
 	sfx()
+	log_reading_open("final_card")
 
 func put_object(kind: String, cell: Vector2i, id: String = "", solid: bool = false) -> void:
 	objects.append({"kind":kind,"pos":Vector2(cell)*TILE+Vector2.ONE*TILE/2,"id":id,"solid":solid})
@@ -5171,7 +5177,9 @@ func draw_hedge_body(bounds: Rect2) -> void:
 func draw_body_region(texture: Texture2D, region: Rect2) -> void:
 	draw_texture_rect_region(texture,Rect2(region.position-Vector2(0,HEDGE_LIFT),region.size),Rect2(region.position/2,region.size/2))
 
-func show_secret_book() -> void:show_text_page(tx("secret_book_title"),tx("secret_book_text"))
+func show_secret_book() -> void:
+	show_text_page(tx("secret_book_title"), tx("secret_book_text"))
+	log_reading_open("secret_book")
 
 func show_text_page(title:String,body:String) -> void:
 	clear_modal();paused=true

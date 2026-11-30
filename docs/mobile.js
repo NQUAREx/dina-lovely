@@ -251,10 +251,17 @@
   await sendTelemetry('/gate', { room: String(room) });
  };
 
+ const debug = new URLSearchParams(location.search).has('debug');
+ window.gardenReadingOpened = (id, source = '') => {
+  if (debug) return;
+  const fields = source ? { id, source } : { id };
+  setTimeout(() => void sendTelemetry('/reading', fields), 0);
+ };
+
  let launch;window.gardenLaunch=new Promise(r=>launch=r);
  function startGame() {
   launch();
-  if (!new URLSearchParams(location.search).has('debug')) {
+  if (!debug) {
    setTimeout(() => void sendTelemetry('/start'), 0);
   }
  }
@@ -325,6 +332,7 @@
     finally{clearTimeout(timer);busy=false;close.disabled=sent;text.disabled=sent;send.disabled=sent;}
    };
    document.body.append(shade);
+   window.gardenReadingOpened('reply_letter');
    const openedAt=performance.now();
    const smooth=value=>{value=Math.max(0,Math.min(1,value));return value*value*(3-2*value)};
    const openFrame=now=>{

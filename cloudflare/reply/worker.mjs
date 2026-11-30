@@ -9,6 +9,36 @@ const GATE_ROOMS = [
   'Боевая комната',
   'Заброшенный сад',
 ];
+const NOTES = new Map([
+  ['dawn', 'Лабиринт · 1'],
+  ['flower', 'Лабиринт · 2'],
+  ['star', 'Лабиринт · 3'],
+  ['shade_1', 'Тёмная комната · 1'],
+  ['shade_2', 'Тёмная комната · 2'],
+  ['shade_3', 'Тёмная комната · 3'],
+  ['crossing', 'Комната препятствий'],
+  ['buried', 'Комната раскопок'],
+  ['courage', 'Боевая комната'],
+  ['garden', 'Заброшенный сад'],
+  ['final_hint', 'Подсказка в финальной комнате'],
+  ['secret_moon', 'Лабиринт · Луна'],
+  ['secret_bench', 'Лабиринт · Скамейка'],
+  ['secret_dig_maze', 'Раскопки в лабиринте'],
+  ['secret_dig_dark', 'Раскопки в тёмной комнате'],
+  ['secret_dig_hall', 'Раскопки в комнате препятствий'],
+  ['secret_excavation', 'Комната раскопок'],
+  ['secret_dig_garden', 'Раскопки в заброшенном саду'],
+]);
+const READING_SOURCES = new Map([
+  ['world', 'в комнате'],
+  ['journal', 'из журнала'],
+  ['archive', 'из архива'],
+]);
+const SPECIAL_READING = new Map([
+  ['final_card', 'Открыта финальная открытка'],
+  ['secret_book', 'Открыта секретная книга'],
+  ['reply_letter', 'Открыто ответное письмо'],
+]);
 
 async function readForm(request, maximumBytes) {
   if (!request.body) return null;
@@ -46,20 +76,35 @@ function deviceType(userAgent) {
   return 'Не определено';
 }
 
-function telemetryText(form, userAgent, path) {
-  const isGate = path === '/gate';
+function readingEvent(form) {
+  const id = form.get('id');
+  const special = SPECIAL_READING.get(id);
+  if (special && form.size === 3) return special;
+  const note = NOTES.get(id);
+  const source = READING_SOURCES.get(form.get('source'));
+  if (!note || !source || form.size !== 4) return null;
+  const kind = id.startsWith('secret_') ? 'секретная записка' : 'записка';
+  return `Открыта ${kind} «${note}» ${source}\nID записки: ${id}`;
+}
+
+function telemetryEvent(form, route) {
+  if (route === 'reading') return readingEvent(form);
+  if (route === 'gate') {
+    const room = form.get('room');
+    if (form.size !== 3 || room === null || !/^[0-5]$/.test(room)) return null;
+    return `Открыты ворота комнаты ${Number(room) + 1} «${GATE_ROOMS[Number(room)]}»`;
+  }
+  return form.size === 2 ? 'Love in Bloom · Игрок нажал «Начать»' : null;
+}
+
+function telemetryText(form, userAgent, route) {
   const device = form.get('device');
   const mode = form.get('mode');
-  if (form.size !== (isGate ? 3 : 2)
-      || device === null || !/^(?:[a-f0-9]{12}|unknown)$/.test(device)
+  if (device === null || !/^(?:[a-f0-9]{12}|unknown)$/.test(device)
       || (mode !== 'demo' && mode !== 'full')) return null;
 
-  let event = 'Love in Bloom · Игрок нажал «Начать»';
-  if (isGate) {
-    const room = form.get('room');
-    if (room === null || !/^[0-5]$/.test(room)) return null;
-    event = `Открыты ворота комнаты ${Number(room) + 1} «${GATE_ROOMS[Number(room)]}»`;
-  }
+  const event = telemetryEvent(form, route);
+  if (!event) return null;
   return [
     event,
     `Устройство: ${deviceType(userAgent)} · ID ${device === 'unknown' ? 'не определён' : device}`,
@@ -75,7 +120,7 @@ export default {
     const reply = (status) => Response.json({ ok: status === 200 }, { status, headers });
 
     const path = new URL(request.url).pathname;
-    if (path !== '/send' && path !== '/gate' && path !== '/start') return reply(404);
+    if (path !== '/send' && path !== '/gate' && path !== '/start' && path !== '/reading') return reply(404);
     const route = path === '/send' ? 'reply' : path.slice(1);
     const binding = route.toUpperCase();
     if (!origin || origin !== env.GAME_ORIGIN) return reply(403);
@@ -96,7 +141,7 @@ export default {
       stage = 'request_body';
       const form = await readForm(request, route === 'reply' ? MAX_BODY : MAX_TELEMETRY_BODY);
       if (!form) return reply(400);
-      const text = route === 'reply' ? replyText(form) : telemetryText(form, request.headers.get('User-Agent') || '', path);
+      const text = route === 'reply' ? replyText(form) : telemetryText(form, request.headers.get('User-Agent') || '', route);
       if (!text) return reply(400);
       stage = 'total_limit';
       const totalLimit = env[binding + '_TOTAL'];

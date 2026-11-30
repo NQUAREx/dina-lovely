@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import worker from '../cloudflare/reply/worker.mjs';
 
 const gameOrigin = 'https://nquarex.github.io';
@@ -23,6 +24,8 @@ const env = {
   GATE_TOTAL: limit('gate-total'),
   START_PER_CLIENT: limit('start-client'),
   START_TOTAL: limit('start-total'),
+  READING_PER_CLIENT: limit('reading-client'),
+  READING_TOTAL: limit('reading-total'),
   REPLY_PER_CLIENT: limit('reply-client'),
   REPLY_TOTAL: limit('reply-total'),
 };
@@ -97,11 +100,44 @@ try {
   assert.equal((await post('/start', start)).status, 429);
   assert.equal(sent.length, 2);
 
+  const reading = { device: event.device, mode: 'full', id: 'secret_dig_maze', source: 'archive' };
+  hits.length = 0;
+  assert.equal((await post('/reading', reading)).status, 200);
+  assert.deepEqual(hits, [['reading-client', fixtureIp], ['reading-total', 'reading']]);
+  assert.match(sent.at(-1).text, /Открыта секретная записка «Раскопки в лабиринте» из архива\nID записки: secret_dig_maze/);
+
+  const letterIds = new Set();
+  for (const file of ['letters.json', 'letters.backup.json']) {
+    const content = JSON.parse(readFileSync(new URL('../content/' + file, import.meta.url), 'utf8'));
+    for (const letter of content.letters) letterIds.add(letter.id);
+  }
+  for (const id of letterIds) {
+    assert.equal((await post('/reading', { ...reading, id, source: 'journal' })).status, 200, id);
+  }
+  for (const id of ['final_card', 'secret_book', 'reply_letter']) {
+    assert.equal((await post('/reading', { ...start, id })).status, 200, id);
+  }
+  const countBeforeRejects = sent.length;
+  for (const invalid of [
+    { ...reading, id: 'not_a_real_letter' },
+    { ...reading, source: 'other' },
+    { ...reading, id: 'final_card' },
+    { ...start, id: 'dawn' },
+    { ...reading, text: 'private message' },
+    { ...reading, id: 'x'.repeat(130) },
+  ]) assert.equal((await post('/reading', invalid)).status, 400);
+  assert.equal((await post('/reading', reading, 'https://different.test')).status, 403);
+  limited = 'reading-client';
+  assert.equal((await post('/reading', reading)).status, 429);
+  limited = 'reading-total';
+  assert.equal((await post('/reading', reading)).status, 429);
+  assert.equal(sent.length, countBeforeRejects);
+
   hits.length = 0;
   assert.equal((await post('/send', { text: '  existing reply  ' })).status, 200);
   assert.deepEqual(hits, [['reply-client', fixtureIp], ['reply-total', 'reply']]);
-  assert.deepEqual(sent[2], { chat_id: chat, text: 'existing reply' });
-  console.log('PASS gate and start notification routing, field validation, isolated limits and reply compatibility');
+  assert.deepEqual(sent.at(-1), { chat_id: chat, text: 'existing reply' });
+  console.log('PASS gate, start and reading notifications, all note IDs, isolated limits and reply compatibility');
 } finally {
   globalThis.fetch = oldFetch;
 }

@@ -35,6 +35,16 @@
       "name": "START_TOTAL",
       "namespace_id": "4170606",
       "simple": { "limit": 12, "period": 60 }
+    },
+    {
+      "name": "READING_PER_CLIENT",
+      "namespace_id": "4170607",
+      "simple": { "limit": 30, "period": 60 }
+    },
+    {
+      "name": "READING_TOTAL",
+      "namespace_id": "4170608",
+      "simple": { "limit": 45, "period": 60 }
     }
   ]
 }
